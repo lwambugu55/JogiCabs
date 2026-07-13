@@ -1,0 +1,98 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum Role {
+  PASSENGER
+  DRIVER
+  ADMIN
+}
+
+enum DriverStatus {
+  ONLINE
+  OFFLINE
+}
+
+enum TripStatus {
+  QUOTE_REQUESTED
+  QUOTE_SENT
+  ACCEPTED
+  PICKING_UP
+  EN_ROUTE
+  ARRIVING
+  COMPLETED
+  CANCELLED
+}
+
+model User {
+  id           String   @id @default(cuid())
+  name         String
+  email        String   @unique
+  phone        String?
+  passwordHash String
+  role         Role     @default(PASSENGER)
+  notifSms     Boolean  @default(true)
+  notifEmail   Boolean  @default(true)
+  createdAt    DateTime @default(now())
+  trips        Trip[]
+}
+
+model Driver {
+  id                  String       @id @default(cuid())
+  name                String
+  phone               String
+  email               String?      @unique
+  license             String?
+  vehicle             String
+  plate               String
+  status              DriverStatus @default(OFFLINE)
+  rating              Float?
+  passwordHash        String?
+  setupToken          String?      @unique
+  setupTokenExpiresAt DateTime?
+  invitedAt           DateTime?
+  createdAt           DateTime     @default(now())
+  trips               Trip[]
+}
+
+model BusinessSettings {
+  id            String   @id @default("singleton")
+  companyName   String   @default("JogiCabs Logistics Ltd.")
+  supportPhone  String   @default("+254721333888")
+  supportEmail  String   @default("jogisafaris@gmail.com")
+  notifSms      Boolean  @default(true)
+  notifEmail    Boolean  @default(true)
+  notifPush     Boolean  @default(false)
+  updatedAt     DateTime @updatedAt
+}
+
+model Trip {
+  id             String     @id @default(cuid())
+  passenger      User?      @relation(fields: [passengerId], references: [id], onDelete: SetNull)
+  passengerId    String?
+  passengerName  String
+  passengerPhone String
+  passengerEmail String?
+  pickup         String
+  pickupAt       DateTime?
+  stops          String[]   @default([])
+  dropoff        String
+  distanceKm     Float?
+  fare           Float?
+  notes          String?
+  status         TripStatus @default(QUOTE_REQUESTED)
+  driver         Driver?    @relation(fields: [driverId], references: [id])
+  driverId       String?
+  rating         Float?
+  requestedAt    DateTime   @default(now())
+  quotedAt       DateTime?
+  completedAt    DateTime?
+}
