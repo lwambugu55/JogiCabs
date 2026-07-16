@@ -12,6 +12,11 @@ dist
 dist-ssr
 *.local
 frontend/.env
+frontend/.env.production
+frontend/.env.local
+
+# Local build artifacts staged for manual upload to Truehost -- not source
+deploy-artifacts/
 
 # Editor directories and files
 .vscode/*

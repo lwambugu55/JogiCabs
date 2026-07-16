@@ -517,6 +517,17 @@ export default function AuthPage() {
                 </label>
               )}
 
+              {!isSignup && (
+                <p style={{ textAlign: 'right', margin: '-6px 0 0' }}>
+                  <Link
+                    to={isDriverLogin ? '/forgot-password?portal=driver' : '/forgot-password'}
+                    style={{ color: '#145C30', fontWeight: 600, fontSize: 12.5, textDecoration: 'none' }}
+                  >
+                    Forgot password?
+                  </Link>
+                </p>
+              )}
+
               {error && (
                 <div
                   style={{

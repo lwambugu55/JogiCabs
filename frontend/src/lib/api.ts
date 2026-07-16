@@ -111,6 +111,18 @@ export const api = {
   setDriverPassword: (body: { token: string; password: string }) =>
     request<{ token: string; user: AuthUser }>('/api/drivers/set-password', { method: 'POST', body: JSON.stringify(body) }),
 
+  forgotPassword: (body: { email: string }) =>
+    request<{ message: string }>('/api/auth/forgot-password', { method: 'POST', body: JSON.stringify(body) }),
+
+  resetPassword: (body: { token: string; password: string }) =>
+    request<{ token: string; user: AuthUser }>('/api/auth/reset-password', { method: 'POST', body: JSON.stringify(body) }),
+
+  driverForgotPassword: (body: { email: string }) =>
+    request<{ message: string }>('/api/drivers/forgot-password', { method: 'POST', body: JSON.stringify(body) }),
+
+  driverResetPassword: (body: { token: string; password: string }) =>
+    request<{ token: string; user: AuthUser }>('/api/drivers/reset-password', { method: 'POST', body: JSON.stringify(body) }),
+
   requestQuote: (
     body: {
       pickup: string

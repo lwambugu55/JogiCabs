@@ -1,0 +1,6 @@
+# SPA fallback so client-side routes (e.g. /trips, /admin) don't 404 on a
+# direct load or refresh -- Apache equivalent of vercel.json's rewrite.
+RewriteEngine On
+RewriteCond %{REQUEST_FILENAME} !-f
+RewriteCond %{REQUEST_FILENAME} !-d
+RewriteRule ^ index.html [L]

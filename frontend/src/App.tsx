@@ -7,6 +7,8 @@ import AdminDashboardPage from './pages/AdminDashboardPage'
 import InfoPage from './pages/InfoPage'
 import DriverDashboardPage from './pages/DriverDashboardPage'
 import DriverSetPasswordPage from './pages/DriverSetPasswordPage'
+import ForgotPasswordPage from './pages/ForgotPasswordPage'
+import ResetPasswordPage from './pages/ResetPasswordPage'
 
 function App() {
   return (
@@ -19,6 +21,10 @@ function App() {
       <Route path="/info/:slug" element={<InfoPage />} />
       <Route path="/driver" element={<DriverDashboardPage />} />
       <Route path="/driver/set-password" element={<DriverSetPasswordPage />} />
+      <Route path="/forgot-password" element={<ForgotPasswordPage />} />
+      <Route path="/reset-password" element={<ResetPasswordPage />} />
+      <Route path="/driver/forgot-password" element={<ForgotPasswordPage />} />
+      <Route path="/driver/reset-password" element={<ResetPasswordPage />} />
     </Routes>
   )
 }

@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server'
 import { db } from '@/lib/db'
 import { requireAuth } from '@/lib/auth'
 import { serializeTrip } from '@/lib/serialize'
+import { sendQuoteReadyEmail } from '@/lib/mail'
 
 export async function POST(request: Request, ctx: RouteContext<'/api/admin/requests/[id]/quote'>) {
   const auth = requireAuth(request, 'ADMIN')
@@ -28,6 +29,22 @@ export async function POST(request: Request, ctx: RouteContext<'/api/admin/reque
       where: { id },
       data: { fare, notes: notes || null, status: 'QUOTE_SENT', quotedAt: new Date() },
     })
+
+    let recipientEmail = trip.passengerEmail
+    if (!recipientEmail && trip.passengerId) {
+      const passenger = await db.user.findUnique({ where: { id: trip.passengerId } })
+      if (passenger?.notifEmail) {
+        recipientEmail = passenger.email
+      }
+    }
+
+    if (recipientEmail) {
+      try {
+        await sendQuoteReadyEmail({ name: trip.passengerName, email: recipientEmail }, fare)
+      } catch {
+        // Quote is saved regardless of whether the notification email sends -- admin can see it went out via the trip's status either way.
+      }
+    }
 
     return NextResponse.json({ trip: serializeTrip(trip) })
   } catch {

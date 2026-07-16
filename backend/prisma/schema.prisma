@@ -33,16 +33,18 @@ enum TripStatus {
 }
 
 model User {
-  id           String   @id @default(cuid())
-  name         String
-  email        String   @unique
-  phone        String?
-  passwordHash String
-  role         Role     @default(PASSENGER)
-  notifSms     Boolean  @default(true)
-  notifEmail   Boolean  @default(true)
-  createdAt    DateTime @default(now())
-  trips        Trip[]
+  id                  String    @id @default(cuid())
+  name                String
+  email               String    @unique
+  phone               String?
+  passwordHash        String
+  role                Role      @default(PASSENGER)
+  notifSms            Boolean   @default(true)
+  notifEmail          Boolean   @default(true)
+  resetToken          String?   @unique
+  resetTokenExpiresAt DateTime?
+  createdAt           DateTime  @default(now())
+  trips               Trip[]
 }
 
 model Driver {
@@ -59,6 +61,8 @@ model Driver {
   setupToken          String?      @unique
   setupTokenExpiresAt DateTime?
   invitedAt           DateTime?
+  resetToken          String?      @unique
+  resetTokenExpiresAt DateTime?
   createdAt           DateTime     @default(now())
   trips               Trip[]
 }
