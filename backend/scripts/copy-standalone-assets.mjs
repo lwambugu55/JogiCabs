@@ -15,7 +15,9 @@ if (!existsSync(standalone)) {
   process.exit(1)
 }
 
-cpSync(join(root, 'public'), join(standalone, 'public'), { recursive: true })
+if (existsSync(join(root, 'public'))) {
+  cpSync(join(root, 'public'), join(standalone, 'public'), { recursive: true })
+}
 cpSync(join(root, '.next', 'static'), join(standalone, '.next', 'static'), { recursive: true })
 
 // Turbopack externalizes native/runtime-heavy packages (pg, @prisma/client)
