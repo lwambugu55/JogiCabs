@@ -19,8 +19,9 @@ export async function POST(request: Request) {
       await db.user.update({ where: { id: user.id }, data: { resetToken, resetTokenExpiresAt } })
       try {
         await sendPasswordResetEmail({ name: user.name, email: user.email }, resetToken, 'passenger')
-      } catch {
+      } catch (err) {
         // Don't reveal delivery failures to the caller -- avoids leaking whether the email exists.
+        console.error('sendPasswordResetEmail failed:', err)
       }
     }
 

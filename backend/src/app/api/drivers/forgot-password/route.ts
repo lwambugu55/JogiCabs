@@ -19,8 +19,9 @@ export async function POST(request: Request) {
       await db.driver.update({ where: { id: driver.id }, data: { resetToken, resetTokenExpiresAt } })
       try {
         await sendPasswordResetEmail({ name: driver.name, email: driver.email! }, resetToken, 'driver')
-      } catch {
+      } catch (err) {
         // Don't reveal delivery failures to the caller -- avoids leaking whether the email exists.
+        console.error('sendPasswordResetEmail failed:', err)
       }
     }
 

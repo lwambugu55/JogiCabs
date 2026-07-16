@@ -46,3 +46,23 @@ export async function sendQuoteReadyEmail(recipient: { name: string; email: stri
     html: `<p>Hi ${recipient.name},</p><p>Your trip quotation is ready: <strong>KES ${fare.toLocaleString()}</strong>.</p><p>Check your trip and confirm it on your dashboard:</p><p><a href="${url}">${url}</a></p>`,
   })
 }
+
+export async function sendNewQuoteRequestEmail(
+  adminEmail: string,
+  request: {
+    referenceId: string
+    passengerName: string
+    passengerPhone: string
+    pickup: string
+    dropoff: string
+    pickupAt: Date
+  }
+) {
+  const url = `${ORIGIN}/admin`
+  await getResend().emails.send({
+    from: FROM,
+    to: adminEmail,
+    subject: `New quote request ${request.referenceId} from ${request.passengerName}`,
+    html: `<p>A new quote request has come in:</p><ul><li><strong>Reference:</strong> ${request.referenceId}</li><li><strong>Name:</strong> ${request.passengerName}</li><li><strong>Phone:</strong> ${request.passengerPhone}</li><li><strong>Pickup:</strong> ${request.pickup}</li><li><strong>Dropoff:</strong> ${request.dropoff}</li><li><strong>Pickup time:</strong> ${request.pickupAt.toLocaleString('en-KE', { timeZone: 'Africa/Nairobi' })}</li></ul><p>Review and send a quote from the admin dashboard:</p><p><a href="${url}">${url}</a></p>`,
+  })
+}

@@ -41,8 +41,9 @@ export async function POST(request: Request, ctx: RouteContext<'/api/admin/reque
     if (recipientEmail) {
       try {
         await sendQuoteReadyEmail({ name: trip.passengerName, email: recipientEmail }, fare)
-      } catch {
+      } catch (err) {
         // Quote is saved regardless of whether the notification email sends -- admin can see it went out via the trip's status either way.
+        console.error('sendQuoteReadyEmail failed:', err)
       }
     }
 

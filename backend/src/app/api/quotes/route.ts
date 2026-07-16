@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server'
 import { db } from '@/lib/db'
 import { requireAuth } from '@/lib/auth'
 import { serializeTrip } from '@/lib/serialize'
+import { sendNewQuoteRequestEmail } from '@/lib/mail'
 
 export async function POST(request: Request) {
   try {
@@ -42,10 +43,26 @@ export async function POST(request: Request) {
       },
     })
 
-    return NextResponse.json(
-      { trip: serializeTrip(trip), referenceId: `JG-${trip.id.slice(-4).toUpperCase()}` },
-      { status: 201 }
-    )
+    const referenceId = `JG-${trip.id.slice(-4).toUpperCase()}`
+
+    const settings = await db.businessSettings.findUnique({ where: { id: 'singleton' } })
+    if (settings?.notifEmail && settings.supportEmail) {
+      try {
+        await sendNewQuoteRequestEmail(settings.supportEmail, {
+          referenceId,
+          passengerName: trip.passengerName,
+          passengerPhone: trip.passengerPhone,
+          pickup: trip.pickup,
+          dropoff: trip.dropoff,
+          pickupAt: pickupDate,
+        })
+      } catch (err) {
+        // The request is saved regardless of whether the admin notification email sends.
+        console.error('sendNewQuoteRequestEmail failed:', err)
+      }
+    }
+
+    return NextResponse.json({ trip: serializeTrip(trip), referenceId }, { status: 201 })
   } catch {
     return NextResponse.json({ error: 'Unexpected error' }, { status: 500 })
   }
