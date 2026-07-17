@@ -91,6 +91,13 @@ model Trip {
   dropoff        String
   distanceKm     Float?
   fare           Float?
+  baseFare       Float?
+  distanceCharge Float?
+  waitingCharge  Float?
+  extraCharges   Float?
+  discount       Float?
+  quoteValidUntil DateTime?
+  quoteTerms     String?
   notes          String?
   status         TripStatus @default(QUOTE_REQUESTED)
   driver         Driver?    @relation(fields: [driverId], references: [id])

@@ -40,6 +40,13 @@ export type Trip = {
   dropoff: string
   distanceKm: number | null
   fare: number | null
+  baseFare: number | null
+  distanceCharge: number | null
+  waitingCharge: number | null
+  extraCharges: number | null
+  discount: number | null
+  quoteValidUntil: string | null
+  quoteTerms: string | null
   notes: string | null
   status: TripStatus
   driverId: string | null
@@ -58,6 +65,15 @@ export type Profile = {
   role: Role
   notifSms: boolean
   notifEmail: boolean
+  createdAt: string
+}
+
+export type AdminUser = {
+  id: string
+  name: string
+  email: string
+  phone: string | null
+  role: Role
   createdAt: string
 }
 
@@ -171,12 +187,49 @@ export const api = {
 
   adminRequests: (token: string) => request<{ requests: Trip[] }>('/api/admin/requests', {}, token),
 
-  adminQuoteRequest: (id: string, body: { fare: number; notes?: string }, token: string) =>
-    request<{ trip: Trip }>(`/api/admin/requests/${id}/quote`, { method: 'POST', body: JSON.stringify(body) }, token),
+  adminUpdateRequest: (
+    id: string,
+    body: Partial<{
+      passengerName: string
+      passengerPhone: string
+      passengerEmail: string
+      pickup: string
+      pickupAt: string
+      stops: string[]
+      dropoff: string
+    }>,
+    token: string
+  ) => request<{ trip: Trip }>(`/api/admin/requests/${id}`, { method: 'PATCH', body: JSON.stringify(body) }, token),
+
+  adminDeleteRequest: (id: string, token: string) =>
+    request<void>(`/api/admin/requests/${id}`, { method: 'DELETE' }, token),
+
+  adminQuoteRequest: (
+    id: string,
+    body: {
+      baseFare: number
+      distanceCharge?: number
+      waitingCharge?: number
+      extraCharges?: number
+      discount?: number
+      quoteValidUntil?: string
+      quoteTerms?: string
+      notes?: string
+    },
+    token: string
+  ) => request<{ trip: Trip }>(`/api/admin/requests/${id}/quote`, { method: 'POST', body: JSON.stringify(body) }, token),
 
   adminActiveTrips: (token: string) => request<{ trips: Trip[] }>('/api/admin/trips/active', {}, token),
 
   adminCompletedTrips: (token: string) => request<{ trips: Trip[] }>('/api/admin/trips/completed', {}, token),
+
+  adminUsers: (token: string) => request<{ users: AdminUser[] }>('/api/admin/users', {}, token),
+
+  updateUserRole: (id: string, role: 'ADMIN' | 'PASSENGER', token: string) =>
+    request<{ user: AdminUser }>(`/api/admin/users/${id}`, { method: 'PATCH', body: JSON.stringify({ role }) }, token),
+
+  makeUserDriver: (id: string, token: string) =>
+    request<{ driver: Driver; emailError?: string }>(`/api/admin/users/${id}/make-driver`, { method: 'POST' }, token),
 
   getProfile: (id: string, token: string) => request<{ user: Profile }>(`/api/users/${id}`, {}, token),
 

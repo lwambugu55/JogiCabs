@@ -37,13 +37,52 @@ export async function sendPasswordResetEmail(
   })
 }
 
-export async function sendQuoteReadyEmail(recipient: { name: string; email: string }, fare: number) {
+function kes(amount: number) {
+  return `KES ${amount.toLocaleString()}`
+}
+
+export async function sendQuoteReadyEmail(
+  recipient: { name: string; email: string },
+  quote: {
+    baseFare: number
+    distanceCharge: number
+    waitingCharge: number
+    extraCharges: number
+    discount: number
+    total: number
+    validUntil: Date | null
+    terms: string | null
+  }
+) {
   const url = `${ORIGIN}/trips`
+  const rows: [string, number][] = [
+    ['Base fare', quote.baseFare],
+    ['Distance charge', quote.distanceCharge],
+    ['Waiting time charge', quote.waitingCharge],
+    ['Extra charges (tolls, parking, etc.)', quote.extraCharges],
+  ]
+  const lineItems = rows
+    .filter(([, amount]) => amount > 0)
+    .map(([label, amount]) => `<tr><td style="padding:6px 0;color:#40493d;">${label}</td><td style="padding:6px 0;text-align:right;">${kes(amount)}</td></tr>`)
+    .join('')
+  const discountRow =
+    quote.discount > 0
+      ? `<tr><td style="padding:6px 0;color:#40493d;">Discount</td><td style="padding:6px 0;text-align:right;">-${kes(quote.discount)}</td></tr>`
+      : ''
+
   await getResend().emails.send({
     from: FROM,
     to: recipient.email,
     subject: 'Your JogiCabs quotation is ready',
-    html: `<p>Hi ${recipient.name},</p><p>Your trip quotation is ready: <strong>KES ${fare.toLocaleString()}</strong>.</p><p>Check your trip and confirm it on your dashboard:</p><p><a href="${url}">${url}</a></p>`,
+    html: `<p>Hi ${recipient.name},</p><p>Here is your trip quotation:</p>
+<table style="width:100%;max-width:420px;border-collapse:collapse;font-family:sans-serif;font-size:14px;">
+  ${lineItems}
+  ${discountRow}
+  <tr><td style="padding:10px 0 0;font-weight:bold;border-top:1px solid #e3e2e2;">Total</td><td style="padding:10px 0 0;text-align:right;font-weight:bold;border-top:1px solid #e3e2e2;">${kes(quote.total)}</td></tr>
+</table>
+${quote.validUntil ? `<p>This quote is valid until <strong>${quote.validUntil.toLocaleDateString('en-KE', { timeZone: 'Africa/Nairobi', dateStyle: 'long' })}</strong>.</p>` : ''}
+${quote.terms ? `<p><strong>Terms:</strong> ${quote.terms}</p>` : ''}
+<p>Check your trip and confirm it on your dashboard:</p><p><a href="${url}">${url}</a></p>`,
   })
 }
 

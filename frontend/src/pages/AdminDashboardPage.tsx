@@ -2,11 +2,11 @@ import { useEffect, useRef, useState } from 'react'
 import { Navigate, useNavigate } from 'react-router-dom'
 import RouteMap from '../components/RouteMap'
 import { useAuth } from '../context/AuthContext'
-import { api, ApiError, type Driver, type Trip } from '../lib/api'
+import { api, ApiError, type AdminUser, type Driver, type Trip } from '../lib/api'
 import { formatDate, formatDateTime, formatKES, initialsOf, timeAgo } from '../lib/format'
 import { TRIP_STATUS_META } from '../lib/tripStatus'
 
-type NavKey = 'dashboard' | 'quotation' | 'active-trips' | 'completed-rides' | 'drivers' | 'settings'
+type NavKey = 'dashboard' | 'quotation' | 'active-trips' | 'completed-rides' | 'drivers' | 'users' | 'settings'
 
 const NAV_DEFS: { key: NavKey; label: string; icon: string; divider?: boolean }[] = [
   { key: 'dashboard', label: 'Dashboard', icon: 'dashboard' },
@@ -14,6 +14,7 @@ const NAV_DEFS: { key: NavKey; label: string; icon: string; divider?: boolean }[
   { key: 'active-trips', label: 'Active Trips', icon: 'local_taxi' },
   { key: 'completed-rides', label: 'Completed Rides', icon: 'history' },
   { key: 'drivers', label: 'Drivers', icon: 'person' },
+  { key: 'users', label: 'Users', icon: 'group' },
   { key: 'settings', label: 'Settings', icon: 'settings', divider: true },
 ]
 
@@ -23,6 +24,7 @@ const TITLES: Record<NavKey, string> = {
   'active-trips': 'Active Trips',
   'completed-rides': 'Completed Rides',
   drivers: 'Drivers',
+  users: 'Registered Users',
   settings: 'Settings',
 }
 
@@ -89,10 +91,30 @@ export default function AdminDashboardPage() {
 
   const [drawerOpen, setDrawerOpen] = useState(false)
   const [activeRequest, setActiveRequest] = useState<Trip | null>(null)
-  const [fare, setFare] = useState('')
+  const [baseFare, setBaseFare] = useState('')
+  const [distanceCharge, setDistanceCharge] = useState('')
+  const [waitingCharge, setWaitingCharge] = useState('')
+  const [extraCharges, setExtraCharges] = useState('')
+  const [discount, setDiscount] = useState('')
+  const [quoteValidUntil, setQuoteValidUntil] = useState('')
+  const [quoteTerms, setQuoteTerms] = useState('')
   const [notes, setNotes] = useState('')
   const [quoteError, setQuoteError] = useState<string | null>(null)
   const [quoteSubmitting, setQuoteSubmitting] = useState(false)
+
+  const [editingRequest, setEditingRequest] = useState(false)
+  const [editPassengerName, setEditPassengerName] = useState('')
+  const [editPassengerPhone, setEditPassengerPhone] = useState('')
+  const [editPassengerEmail, setEditPassengerEmail] = useState('')
+  const [editPickup, setEditPickup] = useState('')
+  const [editDropoff, setEditDropoff] = useState('')
+  const [editPickupAt, setEditPickupAt] = useState('')
+  const [editError, setEditError] = useState<string | null>(null)
+  const [editSubmitting, setEditSubmitting] = useState(false)
+
+  const [deleteRequestModalOpen, setDeleteRequestModalOpen] = useState(false)
+  const [deletingRequest, setDeletingRequest] = useState(false)
+  const [deleteRequestError, setDeleteRequestError] = useState<string | null>(null)
 
   const [driverDrawerOpen, setDriverDrawerOpen] = useState(false)
   const [newDriverName, setNewDriverName] = useState('')
@@ -106,6 +128,10 @@ export default function AdminDashboardPage() {
 
   const [resendingDriverId, setResendingDriverId] = useState<string | null>(null)
   const [resendMessage, setResendMessage] = useState<string | null>(null)
+
+  const [usersList, setUsersList] = useState<AdminUser[]>([])
+  const [userActionId, setUserActionId] = useState<string | null>(null)
+  const [userActionMessage, setUserActionMessage] = useState<string | null>(null)
 
   const [assigningTripId, setAssigningTripId] = useState<string | null>(null)
   const [assignError, setAssignError] = useState<string | null>(null)
@@ -139,13 +165,15 @@ export default function AdminDashboardPage() {
       api.adminCompletedTrips(auth.token),
       api.drivers(),
       api.getBusinessSettings(auth.token),
+      api.adminUsers(auth.token),
     ])
-      .then(([reqRes, activeRes, completedRes, driversRes, settingsRes]) => {
+      .then(([reqRes, activeRes, completedRes, driversRes, settingsRes, usersRes]) => {
         if (cancelled) return
         setRequests(reqRes.requests)
         setActiveTrips(activeRes.trips)
         setCompletedTrips(completedRes.trips)
         setDriversList(driversRes.drivers)
+        setUsersList(usersRes.users)
         setCompanyName(settingsRes.settings.companyName)
         setSupportPhone(settingsRes.settings.supportPhone)
         setSupportEmail(settingsRes.settings.supportEmail)
@@ -183,23 +211,51 @@ export default function AdminDashboardPage() {
   const openDrawer = (trip: Trip) => {
     setDrawerOpen(true)
     setActiveRequest(trip)
-    setFare('')
+    setBaseFare('')
+    setDistanceCharge('')
+    setWaitingCharge('')
+    setExtraCharges('')
+    setDiscount('')
+    setQuoteValidUntil('')
+    setQuoteTerms('')
     setNotes('')
     setQuoteError(null)
+    setEditingRequest(false)
+    setEditError(null)
+    setDeleteRequestError(null)
   }
   const closeDrawer = () => setDrawerOpen(false)
 
+  const computedTotal =
+    (Number(baseFare) || 0) + (Number(distanceCharge) || 0) + (Number(waitingCharge) || 0) + (Number(extraCharges) || 0) - (Number(discount) || 0)
+
   const sendQuote = async () => {
     if (!activeRequest) return
-    const fareValue = Number(fare)
-    if (!fareValue || fareValue <= 0) {
-      setQuoteError('Enter a valid fare amount.')
+    if (!baseFare || Number(baseFare) <= 0) {
+      setQuoteError('Enter a valid base fare.')
+      return
+    }
+    if (computedTotal <= 0) {
+      setQuoteError('The total fare must be a positive amount.')
       return
     }
     setQuoteError(null)
     setQuoteSubmitting(true)
     try {
-      const { trip } = await api.adminQuoteRequest(activeRequest.id, { fare: fareValue, notes: notes || undefined }, token)
+      const { trip } = await api.adminQuoteRequest(
+        activeRequest.id,
+        {
+          baseFare: Number(baseFare),
+          distanceCharge: Number(distanceCharge) || undefined,
+          waitingCharge: Number(waitingCharge) || undefined,
+          extraCharges: Number(extraCharges) || undefined,
+          discount: Number(discount) || undefined,
+          quoteValidUntil: quoteValidUntil ? new Date(quoteValidUntil).toISOString() : undefined,
+          quoteTerms: quoteTerms || undefined,
+          notes: notes || undefined,
+        },
+        token
+      )
       setRequests((prev) => prev.filter((r) => r.id !== activeRequest.id))
       setActiveTrips((prev) => [trip, ...prev])
       setDrawerOpen(false)
@@ -207,6 +263,72 @@ export default function AdminDashboardPage() {
       setQuoteError(err instanceof ApiError ? err.message : 'Could not send the quote.')
     } finally {
       setQuoteSubmitting(false)
+    }
+  }
+
+  const toDatetimeLocal = (iso: string) => {
+    const date = new Date(iso)
+    const pad = (n: number) => String(n).padStart(2, '0')
+    return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`
+  }
+
+  const startEditingRequest = () => {
+    if (!activeRequest) return
+    setEditPassengerName(activeRequest.passengerName)
+    setEditPassengerPhone(activeRequest.passengerPhone)
+    setEditPassengerEmail(activeRequest.passengerEmail ?? '')
+    setEditPickup(activeRequest.pickup)
+    setEditDropoff(activeRequest.dropoff)
+    setEditPickupAt(activeRequest.pickupAt ? toDatetimeLocal(activeRequest.pickupAt) : '')
+    setEditError(null)
+    setEditingRequest(true)
+  }
+  const cancelEditingRequest = () => setEditingRequest(false)
+
+  const saveRequestEdits = async () => {
+    if (!activeRequest) return
+    if (!editPassengerName.trim() || !editPassengerPhone.trim() || !editPickup.trim() || !editDropoff.trim()) {
+      setEditError('Name, phone, pickup, and dropoff are required.')
+      return
+    }
+    setEditError(null)
+    setEditSubmitting(true)
+    try {
+      const { trip } = await api.adminUpdateRequest(
+        activeRequest.id,
+        {
+          passengerName: editPassengerName,
+          passengerPhone: editPassengerPhone,
+          passengerEmail: editPassengerEmail || undefined,
+          pickup: editPickup,
+          dropoff: editDropoff,
+          pickupAt: editPickupAt ? new Date(editPickupAt).toISOString() : undefined,
+        },
+        token
+      )
+      setActiveRequest(trip)
+      setRequests((prev) => prev.map((r) => (r.id === trip.id ? trip : r)))
+      setEditingRequest(false)
+    } catch (err) {
+      setEditError(err instanceof ApiError ? err.message : 'Could not save these changes.')
+    } finally {
+      setEditSubmitting(false)
+    }
+  }
+
+  const confirmDeleteRequest = async () => {
+    if (!activeRequest) return
+    setDeletingRequest(true)
+    setDeleteRequestError(null)
+    try {
+      await api.adminDeleteRequest(activeRequest.id, token)
+      setRequests((prev) => prev.filter((r) => r.id !== activeRequest.id))
+      setDeleteRequestModalOpen(false)
+      setDrawerOpen(false)
+    } catch (err) {
+      setDeleteRequestError(err instanceof ApiError ? err.message : 'Could not delete this request.')
+    } finally {
+      setDeletingRequest(false)
     }
   }
 
@@ -277,6 +399,33 @@ export default function AdminDashboardPage() {
       setResendMessage(err instanceof ApiError ? err.message : 'Could not resend the invite.')
     } finally {
       setResendingDriverId(null)
+    }
+  }
+
+  const changeUserRole = async (userId: string, role: 'ADMIN' | 'PASSENGER') => {
+    setUserActionId(userId)
+    setUserActionMessage(null)
+    try {
+      const { user } = await api.updateUserRole(userId, role, token)
+      setUsersList((prev) => prev.map((u) => (u.id === userId ? user : u)))
+    } catch (err) {
+      setUserActionMessage(err instanceof ApiError ? err.message : 'Could not update this user.')
+    } finally {
+      setUserActionId(null)
+    }
+  }
+
+  const convertToDriver = async (userId: string) => {
+    setUserActionId(userId)
+    setUserActionMessage(null)
+    try {
+      const { driver, emailError } = await api.makeUserDriver(userId, token)
+      setDriversList((prev) => [driver, ...prev])
+      setUserActionMessage(emailError ?? `${driver.name} was invited to set up their driver account.`)
+    } catch (err) {
+      setUserActionMessage(err instanceof ApiError ? err.message : 'Could not make this user a driver.')
+    } finally {
+      setUserActionId(null)
     }
   }
 
@@ -915,6 +1064,107 @@ export default function AdminDashboardPage() {
               </div>
             )}
 
+            {activeNav === 'users' && (
+              <div style={{ padding: 'clamp(16px, 3vw, 32px)' }}>
+                <div style={{ background: '#ffffff', border: '1px solid #e3e2e2', borderRadius: 16, overflow: 'hidden', boxShadow: '0 4px 12px rgba(0,0,0,0.05)' }}>
+                  <div style={{ padding: '16px 24px', borderBottom: '1px solid #e3e2e2', background: '#f5f3f3' }}>
+                    <h2 style={{ margin: 0, fontWeight: 700, fontSize: 18, color: '#1b1c1c' }}>Registered Users</h2>
+                  </div>
+                  {userActionMessage && (
+                    <div style={{ ...errorBannerStyle, background: '#f5f3f3', border: '1px solid #e3e2e2', color: '#40493d', margin: '16px 24px 0' }}>
+                      {userActionMessage}
+                    </div>
+                  )}
+                  <div style={{ overflowX: 'auto' }}>
+                    <table style={{ width: '100%', borderCollapse: 'collapse', minWidth: 780 }}>
+                      <thead>
+                        <tr style={{ background: '#efeded' }}>
+                          <th style={thStyle}>User</th>
+                          <th style={thStyle}>Email</th>
+                          <th style={thStyle}>Phone</th>
+                          <th style={thStyle}>Role</th>
+                          <th style={thStyle}>Joined</th>
+                          <th style={thStyle}>Actions</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {usersList.map((u) => {
+                          const isSelf = u.id === auth.user.id
+                          const isAdmin = u.role === 'ADMIN'
+                          const hasDriverProfile = driversList.some((d) => d.email === u.email)
+                          const busy = userActionId === u.id
+                          return (
+                            <tr key={u.id} style={{ borderTop: '1px solid #e3e2e2' }}>
+                              <td style={{ padding: '16px 24px', whiteSpace: 'nowrap' }}>
+                                <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                                  <div style={{ width: 30, height: 30, borderRadius: '50%', background: '#1f5c34', color: '#dcefe0', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 11, fontWeight: 700, flexShrink: 0 }}>
+                                    {initialsOf(u.name)}
+                                  </div>
+                                  <span style={{ fontSize: 14.5, fontWeight: 600, color: '#1b1c1c' }}>
+                                    {u.name}
+                                    {isSelf && <span style={{ color: '#707a6c', fontWeight: 500 }}> (you)</span>}
+                                  </span>
+                                </div>
+                              </td>
+                              <td style={{ padding: '16px 24px', fontSize: 13.5, color: '#40493d', whiteSpace: 'nowrap' }}>{u.email}</td>
+                              <td style={{ padding: '16px 24px', fontSize: 13.5, color: '#40493d', whiteSpace: 'nowrap' }}>{u.phone ?? '—'}</td>
+                              <td style={{ padding: '16px 24px' }}>
+                                <span
+                                  style={{
+                                    display: 'inline-flex',
+                                    alignItems: 'center',
+                                    padding: '5px 12px',
+                                    borderRadius: 9999,
+                                    fontSize: 10.5,
+                                    fontWeight: 700,
+                                    textTransform: 'uppercase',
+                                    letterSpacing: '0.04em',
+                                    background: isAdmin ? '#e6efe8' : '#e3e2e2',
+                                    color: isAdmin ? '#145C30' : '#5f5e5e',
+                                    whiteSpace: 'nowrap',
+                                  }}
+                                >
+                                  {u.role}
+                                </span>
+                              </td>
+                              <td style={{ padding: '16px 24px', fontSize: 13.5, color: '#40493d', whiteSpace: 'nowrap' }}>{formatDate(u.createdAt)}</td>
+                              <td style={{ padding: '16px 24px', whiteSpace: 'nowrap' }}>
+                                <div style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
+                                  {!isSelf && (
+                                    <button
+                                      onClick={() => changeUserRole(u.id, isAdmin ? 'PASSENGER' : 'ADMIN')}
+                                      disabled={busy}
+                                      style={{ background: 'none', border: 'none', color: '#145C30', fontSize: 12, fontWeight: 700, cursor: busy ? 'default' : 'pointer', opacity: busy ? 0.6 : 1, padding: 0 }}
+                                    >
+                                      {isAdmin ? 'Make Passenger' : 'Make Admin'}
+                                    </button>
+                                  )}
+                                  <button
+                                    onClick={() => convertToDriver(u.id)}
+                                    disabled={busy || hasDriverProfile}
+                                    style={{ background: 'none', border: 'none', color: hasDriverProfile ? '#707a6c' : '#145C30', fontSize: 12, fontWeight: 700, cursor: busy || hasDriverProfile ? 'default' : 'pointer', opacity: busy ? 0.6 : 1, padding: 0 }}
+                                  >
+                                    {hasDriverProfile ? 'Driver Profile Exists' : 'Make Driver'}
+                                  </button>
+                                </div>
+                              </td>
+                            </tr>
+                          )
+                        })}
+                        {usersList.length === 0 && (
+                          <tr>
+                            <td colSpan={6} style={{ padding: '32px 24px', textAlign: 'center', color: '#707a6c', fontSize: 14 }}>
+                              No registered users yet.
+                            </td>
+                          </tr>
+                        )}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              </div>
+            )}
+
             {/* Settings */}
             {activeNav === 'settings' && (
               <div style={{ padding: 'clamp(16px, 3vw, 32px)', display: 'flex', flexDirection: 'column', gap: 20, maxWidth: 640 }}>
@@ -1016,124 +1266,264 @@ export default function AdminDashboardPage() {
           >
             <div style={{ padding: '22px 24px', borderBottom: '1px solid #e3e2e2', display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 12 }}>
               <div>
-                <h2 style={{ fontWeight: 700, fontSize: 19, margin: 0, color: '#1b1c1c' }}>Formulate Quote</h2>
+                <h2 style={{ fontWeight: 700, fontSize: 19, margin: 0, color: '#1b1c1c' }}>
+                  {editingRequest ? 'Edit Request' : 'Formulate Quote'}
+                </h2>
                 <div style={{ fontSize: 13, color: '#5f5e5e', marginTop: 4 }}>Request ID: {shortId(activeRequest.id)}</div>
               </div>
-              <button onClick={closeDrawer} aria-label="Close" style={{ background: 'none', border: 'none', padding: 6, cursor: 'pointer', display: 'flex', color: '#5f5e5e' }}>
-                <span className="msi" style={{ fontSize: 22 }}>
-                  close
-                </span>
-              </button>
+              <div style={{ display: 'flex', gap: 2 }}>
+                {!editingRequest && (
+                  <>
+                    <button onClick={startEditingRequest} aria-label="Edit request" style={{ background: 'none', border: 'none', padding: 6, cursor: 'pointer', display: 'flex', color: '#5f5e5e' }}>
+                      <span className="msi" style={{ fontSize: 20 }}>
+                        edit
+                      </span>
+                    </button>
+                    <button
+                      onClick={() => {
+                        setDeleteRequestError(null)
+                        setDeleteRequestModalOpen(true)
+                      }}
+                      aria-label="Delete request"
+                      style={{ background: 'none', border: 'none', padding: 6, cursor: 'pointer', display: 'flex', color: '#ba1a1a' }}
+                    >
+                      <span className="msi" style={{ fontSize: 20 }}>
+                        delete
+                      </span>
+                    </button>
+                  </>
+                )}
+                <button onClick={closeDrawer} aria-label="Close" style={{ background: 'none', border: 'none', padding: 6, cursor: 'pointer', display: 'flex', color: '#5f5e5e' }}>
+                  <span className="msi" style={{ fontSize: 22 }}>
+                    close
+                  </span>
+                </button>
+              </div>
             </div>
 
-            <div style={{ padding: 24, overflowY: 'auto', flex: 1, display: 'flex', flexDirection: 'column', gap: 22 }}>
-              <div style={{ display: 'flex', gap: 14 }}>
-                <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', paddingTop: 2 }}>
-                  <span className="msi" style={{ color: '#145C30', fontSize: 20 }}>
-                    my_location
-                  </span>
-                  <div style={{ width: 2, flex: 1, background: '#bfcaba', minHeight: 40, margin: '4px 0' }} />
-                  <span className="msi" style={{ color: '#ba1a1a', fontSize: 20 }}>
-                    location_on
-                  </span>
-                </div>
-                <div style={{ display: 'flex', flexDirection: 'column', justifyContent: 'space-between', flex: 1 }}>
-                  <div>
-                    <div style={{ fontSize: 11, fontWeight: 700, color: '#5f5e5e', textTransform: 'uppercase', letterSpacing: '0.05em' }}>Pickup Point</div>
-                    <div style={{ fontSize: 15, fontWeight: 700, color: '#1b1c1c', marginTop: 2 }}>{activeRequest.pickup}</div>
-                  </div>
-                  <div>
-                    <div style={{ fontSize: 11, fontWeight: 700, color: '#5f5e5e', textTransform: 'uppercase', letterSpacing: '0.05em' }}>Destination</div>
-                    <div style={{ fontSize: 15, fontWeight: 700, color: '#1b1c1c', marginTop: 2 }}>{activeRequest.dropoff}</div>
-                  </div>
-                </div>
-              </div>
-
-              <div
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: 8,
-                  padding: '10px 14px',
-                  borderRadius: 10,
-                  background: '#f5f3f3',
-                }}
-              >
-                <span className="msi" style={{ color: '#5f5e5e', fontSize: 18 }}>
-                  schedule
-                </span>
+            {editingRequest ? (
+              <div style={{ padding: 24, overflowY: 'auto', flex: 1, display: 'flex', flexDirection: 'column', gap: 16 }}>
                 <div>
-                  <div style={{ fontSize: 11, fontWeight: 700, color: '#5f5e5e', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
-                    Scheduled Pickup
+                  <label style={labelStyle}>Passenger Name</label>
+                  <input type="text" value={editPassengerName} onChange={(e) => setEditPassengerName(e.target.value)} style={inputStyle} />
+                </div>
+                <div>
+                  <label style={labelStyle}>Phone</label>
+                  <input type="tel" value={editPassengerPhone} onChange={(e) => setEditPassengerPhone(e.target.value)} style={inputStyle} />
+                </div>
+                <div>
+                  <label style={labelStyle}>Email</label>
+                  <input type="email" value={editPassengerEmail} onChange={(e) => setEditPassengerEmail(e.target.value)} style={inputStyle} />
+                </div>
+                <div>
+                  <label style={labelStyle}>Pickup</label>
+                  <input type="text" value={editPickup} onChange={(e) => setEditPickup(e.target.value)} style={inputStyle} />
+                </div>
+                <div>
+                  <label style={labelStyle}>Dropoff</label>
+                  <input type="text" value={editDropoff} onChange={(e) => setEditDropoff(e.target.value)} style={inputStyle} />
+                </div>
+                <div>
+                  <label style={labelStyle}>Pickup Date & Time</label>
+                  <input type="datetime-local" value={editPickupAt} onChange={(e) => setEditPickupAt(e.target.value)} style={inputStyle} />
+                </div>
+
+                {editError && <div style={errorBannerStyle}>{editError}</div>}
+
+                <div style={{ display: 'flex', gap: 12, marginTop: 4 }}>
+                  <button
+                    onClick={cancelEditingRequest}
+                    disabled={editSubmitting}
+                    style={{ flex: 1, padding: '13px 16px', borderRadius: 10, border: '1px solid #e3e2e2', background: '#ffffff', color: '#1b1c1c', fontWeight: 700, fontSize: 13.5, cursor: editSubmitting ? 'default' : 'pointer' }}
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    onClick={saveRequestEdits}
+                    disabled={editSubmitting}
+                    style={{ flex: 1, padding: '13px 16px', borderRadius: 10, border: 'none', background: '#145C30', color: '#ffffff', fontWeight: 700, fontSize: 13.5, cursor: editSubmitting ? 'default' : 'pointer', opacity: editSubmitting ? 0.7 : 1 }}
+                  >
+                    {editSubmitting ? 'Saving…' : 'Save Changes'}
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <>
+                <div style={{ padding: 24, overflowY: 'auto', flex: 1, display: 'flex', flexDirection: 'column', gap: 22 }}>
+                  <div style={{ display: 'flex', gap: 14 }}>
+                    <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', paddingTop: 2 }}>
+                      <span className="msi" style={{ color: '#145C30', fontSize: 20 }}>
+                        my_location
+                      </span>
+                      <div style={{ width: 2, flex: 1, background: '#bfcaba', minHeight: 40, margin: '4px 0' }} />
+                      <span className="msi" style={{ color: '#ba1a1a', fontSize: 20 }}>
+                        location_on
+                      </span>
+                    </div>
+                    <div style={{ display: 'flex', flexDirection: 'column', justifyContent: 'space-between', flex: 1 }}>
+                      <div>
+                        <div style={{ fontSize: 11, fontWeight: 700, color: '#5f5e5e', textTransform: 'uppercase', letterSpacing: '0.05em' }}>Pickup Point</div>
+                        <div style={{ fontSize: 15, fontWeight: 700, color: '#1b1c1c', marginTop: 2 }}>{activeRequest.pickup}</div>
+                      </div>
+                      <div>
+                        <div style={{ fontSize: 11, fontWeight: 700, color: '#5f5e5e', textTransform: 'uppercase', letterSpacing: '0.05em' }}>Destination</div>
+                        <div style={{ fontSize: 15, fontWeight: 700, color: '#1b1c1c', marginTop: 2 }}>{activeRequest.dropoff}</div>
+                      </div>
+                    </div>
                   </div>
-                  <div style={{ fontSize: 14, fontWeight: 700, color: '#1b1c1c', marginTop: 2 }}>
-                    {activeRequest.pickupAt ? formatDateTime(activeRequest.pickupAt) : 'Not specified'}
+
+                  <div
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: 8,
+                      padding: '10px 14px',
+                      borderRadius: 10,
+                      background: '#f5f3f3',
+                    }}
+                  >
+                    <span className="msi" style={{ color: '#5f5e5e', fontSize: 18 }}>
+                      schedule
+                    </span>
+                    <div>
+                      <div style={{ fontSize: 11, fontWeight: 700, color: '#5f5e5e', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
+                        Scheduled Pickup
+                      </div>
+                      <div style={{ fontSize: 14, fontWeight: 700, color: '#1b1c1c', marginTop: 2 }}>
+                        {activeRequest.pickupAt ? formatDateTime(activeRequest.pickupAt) : 'Not specified'}
+                      </div>
+                    </div>
                   </div>
+
+                  <div style={{ height: 150, flexShrink: 0, borderRadius: 12, border: '1px solid #e3e2e2', position: 'relative', overflow: 'hidden' }}>
+                    <RouteMap
+                      pickup={activeRequest.pickup}
+                      dropoff={activeRequest.dropoff}
+                      fallbackDistanceLabel={activeRequest.distanceKm ? `${activeRequest.distanceKm.toFixed(1)} KM` : undefined}
+                    />
+                  </div>
+
+                  <div style={{ background: '#f5f3f3', border: '1px solid #e3e2e2', borderRadius: 12, padding: 16 }}>
+                    <div style={{ fontSize: 11, fontWeight: 700, color: '#5f5e5e', textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: 10 }}>Contact</div>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 14, marginBottom: 6 }}>
+                      <span style={{ color: '#5f5e5e' }}>Phone</span>
+                      <span style={{ fontWeight: 600, color: '#1b1c1c' }}>{activeRequest.passengerPhone}</span>
+                    </div>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 14 }}>
+                      <span style={{ color: '#5f5e5e' }}>Email</span>
+                      <span style={{ fontWeight: 600, color: '#1b1c1c' }}>{activeRequest.passengerEmail ?? '—'}</span>
+                    </div>
+                  </div>
+
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+                    <div style={{ fontSize: 11, fontWeight: 700, color: '#5f5e5e', textTransform: 'uppercase', letterSpacing: '0.05em' }}>Fare Breakdown</div>
+                    <div>
+                      <label style={labelStyle}>Base Fare (KES)</label>
+                      <input type="number" placeholder="0.00" value={baseFare} onChange={(e) => setBaseFare(e.target.value)} style={inputStyle} />
+                    </div>
+                    <div>
+                      <label style={labelStyle}>Distance Charge (KES)</label>
+                      <input type="number" placeholder="0.00" value={distanceCharge} onChange={(e) => setDistanceCharge(e.target.value)} style={inputStyle} />
+                    </div>
+                    <div>
+                      <label style={labelStyle}>Waiting Time Charge (KES)</label>
+                      <input type="number" placeholder="0.00" value={waitingCharge} onChange={(e) => setWaitingCharge(e.target.value)} style={inputStyle} />
+                    </div>
+                    <div>
+                      <label style={labelStyle}>Extra Charges (tolls, parking, etc.)</label>
+                      <input type="number" placeholder="0.00" value={extraCharges} onChange={(e) => setExtraCharges(e.target.value)} style={inputStyle} />
+                    </div>
+                    <div>
+                      <label style={labelStyle}>Discount (KES)</label>
+                      <input type="number" placeholder="0.00" value={discount} onChange={(e) => setDiscount(e.target.value)} style={inputStyle} />
+                    </div>
+                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '14px 16px', borderRadius: 10, background: '#e6efe8' }}>
+                      <span style={{ fontSize: 13, fontWeight: 700, color: '#145C30', textTransform: 'uppercase', letterSpacing: '0.04em' }}>Total</span>
+                      <span style={{ fontSize: 19, fontWeight: 800, color: '#145C30' }}>{formatKES(computedTotal)}</span>
+                    </div>
+                  </div>
+
+                  <div>
+                    <label style={labelStyle}>Quote Valid Until</label>
+                    <input type="date" value={quoteValidUntil} onChange={(e) => setQuoteValidUntil(e.target.value)} style={inputStyle} />
+                  </div>
+
+                  <div>
+                    <label style={labelStyle}>Terms & Conditions (shown to client)</label>
+                    <textarea
+                      placeholder="e.g. Fare is subject to traffic conditions. 50% deposit required to confirm booking."
+                      value={quoteTerms}
+                      onChange={(e) => setQuoteTerms(e.target.value)}
+                      rows={3}
+                      style={{ width: '100%', padding: 14, borderRadius: 10, border: '1px solid #e3e2e2', fontSize: 14, fontFamily: "'Inter', sans-serif", background: '#f5f3f3', color: '#1b1c1c', resize: 'vertical' }}
+                    />
+                  </div>
+
+                  <div>
+                    <label style={labelStyle}>Admin Notes / Driver Instructions</label>
+                    <textarea
+                      placeholder="Mention to the driver that the passenger has extra luggage..."
+                      value={notes}
+                      onChange={(e) => setNotes(e.target.value)}
+                      rows={4}
+                      style={{ width: '100%', padding: 14, borderRadius: 10, border: '1px solid #e3e2e2', fontSize: 14, fontFamily: "'Inter', sans-serif", background: '#f5f3f3', color: '#1b1c1c', resize: 'vertical' }}
+                    />
+                  </div>
+
+                  {quoteError && <div style={errorBannerStyle}>{quoteError}</div>}
                 </div>
-              </div>
 
-              <div style={{ height: 150, flexShrink: 0, borderRadius: 12, border: '1px solid #e3e2e2', position: 'relative', overflow: 'hidden' }}>
-                <RouteMap
-                  pickup={activeRequest.pickup}
-                  dropoff={activeRequest.dropoff}
-                  fallbackDistanceLabel={activeRequest.distanceKm ? `${activeRequest.distanceKm.toFixed(1)} KM` : undefined}
-                />
-              </div>
-
-              <div style={{ background: '#f5f3f3', border: '1px solid #e3e2e2', borderRadius: 12, padding: 16 }}>
-                <div style={{ fontSize: 11, fontWeight: 700, color: '#5f5e5e', textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: 10 }}>Contact</div>
-                <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 14, marginBottom: 6 }}>
-                  <span style={{ color: '#5f5e5e' }}>Phone</span>
-                  <span style={{ fontWeight: 600, color: '#1b1c1c' }}>{activeRequest.passengerPhone}</span>
+                <div style={{ padding: '20px 24px', borderTop: '1px solid #e3e2e2' }}>
+                  <button
+                    onClick={sendQuote}
+                    disabled={quoteSubmitting}
+                    style={{ width: '100%', padding: 16, borderRadius: 12, border: 'none', background: '#145C30', color: '#ffffff', fontWeight: 700, fontSize: 15, cursor: quoteSubmitting ? 'default' : 'pointer', opacity: quoteSubmitting ? 0.7 : 1, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8, boxShadow: '0 8px 20px -6px rgba(20,92,48,0.4)' }}
+                  >
+                    <span className="msi" style={{ fontSize: 18 }}>
+                      send
+                    </span>
+                    {quoteSubmitting ? 'Sending…' : 'Send Quote to Passenger'}
+                  </button>
+                  <p style={{ textAlign: 'center', fontSize: 10.5, color: '#707a6c', margin: '12px 0 0', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
+                    Passenger will receive an email with the full breakdown
+                  </p>
                 </div>
-                <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 14 }}>
-                  <span style={{ color: '#5f5e5e' }}>Email</span>
-                  <span style={{ fontWeight: 600, color: '#1b1c1c' }}>{activeRequest.passengerEmail ?? '—'}</span>
-                </div>
-              </div>
+              </>
+            )}
+          </div>
+        </div>
+      )}
 
-              <div>
-                <label style={labelStyle}>Total Estimated Fare (KES)</label>
-                <div style={{ position: 'relative' }}>
-                  <span style={{ position: 'absolute', left: 16, top: '50%', transform: 'translateY(-50%)', fontSize: 14, fontWeight: 600, color: '#5f5e5e' }}>KES</span>
-                  <input
-                    type="number"
-                    placeholder="0.00"
-                    value={fare}
-                    onChange={(e) => setFare(e.target.value)}
-                    style={{ width: '100%', padding: '14px 14px 14px 56px', borderRadius: 10, border: '1px solid #e3e2e2', fontSize: 16, fontWeight: 700, fontFamily: "'Inter', sans-serif", background: '#f5f3f3', color: '#1b1c1c' }}
-                  />
-                </div>
-              </div>
-
-              <div>
-                <label style={labelStyle}>Admin Notes / Driver Instructions</label>
-                <textarea
-                  placeholder="Mention to the driver that the passenger has extra luggage..."
-                  value={notes}
-                  onChange={(e) => setNotes(e.target.value)}
-                  rows={4}
-                  style={{ width: '100%', padding: 14, borderRadius: 10, border: '1px solid #e3e2e2', fontSize: 14, fontFamily: "'Inter', sans-serif", background: '#f5f3f3', color: '#1b1c1c', resize: 'vertical' }}
-                />
-              </div>
-
-              {quoteError && <div style={errorBannerStyle}>{quoteError}</div>}
-            </div>
-
-            <div style={{ padding: '20px 24px', borderTop: '1px solid #e3e2e2' }}>
+      {/* Delete request confirmation */}
+      {deleteRequestModalOpen && activeRequest && (
+        <div
+          onClick={() => !deletingRequest && setDeleteRequestModalOpen(false)}
+          style={{ position: 'fixed', inset: 0, background: 'rgba(20,24,22,0.45)', zIndex: 70, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 20, animation: 'fadeIn 0.2s ease' }}
+        >
+          <div
+            onClick={stopClick}
+            style={{ background: '#ffffff', borderRadius: 16, padding: 24, maxWidth: 400, width: '100%', boxShadow: '0 20px 60px -20px rgba(0,0,0,0.3)' }}
+          >
+            <h2 style={{ fontWeight: 800, fontSize: 18, margin: '0 0 8px', color: '#1b1c1c' }}>Delete this request?</h2>
+            <p style={{ fontSize: 13.5, color: '#5f5e5e', lineHeight: 1.6, margin: '0 0 18px' }}>
+              This permanently removes {activeRequest.passengerName}'s quote request ({shortId(activeRequest.id)}). This cannot be undone.
+            </p>
+            {deleteRequestError && <div style={{ ...errorBannerStyle, margin: '0 0 16px' }}>{deleteRequestError}</div>}
+            <div style={{ display: 'flex', gap: 12 }}>
               <button
-                onClick={sendQuote}
-                disabled={quoteSubmitting}
-                style={{ width: '100%', padding: 16, borderRadius: 12, border: 'none', background: '#145C30', color: '#ffffff', fontWeight: 700, fontSize: 15, cursor: quoteSubmitting ? 'default' : 'pointer', opacity: quoteSubmitting ? 0.7 : 1, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8, boxShadow: '0 8px 20px -6px rgba(20,92,48,0.4)' }}
+                onClick={() => setDeleteRequestModalOpen(false)}
+                disabled={deletingRequest}
+                style={{ flex: 1, padding: '12px 16px', borderRadius: 10, border: '1px solid #e3e2e2', background: '#ffffff', color: '#1b1c1c', fontWeight: 700, fontSize: 13.5, cursor: deletingRequest ? 'default' : 'pointer', fontFamily: "'Inter', sans-serif" }}
               >
-                <span className="msi" style={{ fontSize: 18 }}>
-                  send
-                </span>
-                {quoteSubmitting ? 'Sending…' : 'Send Quote to Passenger'}
+                Cancel
               </button>
-              <p style={{ textAlign: 'center', fontSize: 10.5, color: '#707a6c', margin: '12px 0 0', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
-                Passenger will receive a push notification
-              </p>
+              <button
+                onClick={confirmDeleteRequest}
+                disabled={deletingRequest}
+                style={{ flex: 1, padding: '12px 16px', borderRadius: 10, border: 'none', background: '#ba1a1a', color: '#ffffff', fontWeight: 700, fontSize: 13.5, cursor: deletingRequest ? 'default' : 'pointer', fontFamily: "'Inter', sans-serif" }}
+              >
+                {deletingRequest ? 'Deleting…' : 'Delete Request'}
+              </button>
             </div>
           </div>
         </div>
